@@ -1,0 +1,174 @@
+% C3 report -- compile with pdflatex (Overleaf) or tectonic.
+% Figures are read from ../../figures/ (repo layout) or ./figures/ (Overleaf upload).
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,top=1.7cm,bottom=1.7cm,left=1.6cm,right=1.6cm,columnsep=0.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,amsmath,array}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\graphicspath{{../../figures/}{figures/}}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{5pt plus 2pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt plus 1pt}{1pt}
+\setlength{\textfloatsep}{6pt plus 2pt}
+\setlength{\floatsep}{5pt plus 2pt}
+\setlength{\abovecaptionskip}{2pt}
+
+\newcommand{\StudentName}{[Student Name]}
+\newcommand{\RollNo}{[Roll Number]}
+\newcommand{\Section}{[Section]}
+\newcommand{\GitUser}{[username]}
+
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\footnotesize\textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[2pt]
+{\LARGE\bfseries Task C3: Image Captioning on Flickr8k}\\[3pt]
+{\small \StudentName \enspace$|$\enspace Roll No.\ \RollNo \enspace$|$\enspace Section \Section}\\[1pt]
+{\footnotesize Repository: \url{https://github.com/\GitUser/AI101-ML-Assignment-\RollNo} \enspace$|$\enspace Instructor: Dr. Muhammad Awais, AI Architect}
+\end{center}
+\vspace{-2pt}\hrule\vspace{8pt}
+}]
+
+\section{Introduction}
+A model that describes a photo in one sentence helps blind users, image search and photo archives. I trained a ``merge'' captioner \cite{tanti}: a frozen ImageNet CNN encodes the photo, an LSTM reads the words written so far, and the two are added to predict the next word. Two backbones (ResNet-50, EfficientNet-B0) and three decoders (greedy, beam 3, beam 5) were compared on Flickr8k with corpus BLEU. \textbf{Main finding:} beam search raised test BLEU-4 from 0.169 to 0.190 (ResNet-50), but its captions were shorter, less varied and more often copied from the training set. All models reuse a few safe templates, and their most common errors are wrong actions and objects.
+
+\section{Problem Statement}
+Input: an RGB photo. Output: a word sequence $y_1\dots y_T$ ending in \texttt{<end>}. This is \emph{supervised sequence-to-sequence learning}: the decoder learns $p(y_{t+1}\mid \text{image}, y_{\le t})$ with cross-entropy and teacher forcing. Success is corpus BLEU-1\ldots4 \cite{bleu} on the test images against all five reference captions; caption variety (distinct words, unique captions) is also measured. Constraints: only 6,000 training photos and a 6\,GB laptop GPU, so the CNN is frozen.
+
+\section{Dataset Used}
+Flickr8k \cite{flickr8k} (Kaggle copy \cite{kaggle}): 8,091 photos of people and animals, each with five crowd-sourced English captions (40,455 in total, no image without five). \textbf{Cleaning:} lower-case; every non-letter (punctuation, digits in 170 captions) becomes a space; one-letter tokens except ``a'' are dropped (e.g.\ the ``s'' of ``man's''); whitespace tokenisation. \texttt{<start>}/\texttt{<end>} are added for training only. \textbf{Vocabulary:} built from training captions only; words seen fewer than 5 times become \texttt{<unk>}.
+
+\section{Dataset Statistics}
+\begin{table}[h]
+\centering\footnotesize
+\caption{Dataset statistics (words after cleaning).}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Property} & \textbf{Value}\\
+\midrule
+Images / captions & 8,091 / 40,455\\
+Train / val / test images & 6,000 / 1,000 / 1,091\\
+Train / val / test captions & 30,000 / 5,000 / 5,455\\
+Caption length: mean / median / 95th pct.\ / max & 10.80 / 10 / 18 / 36\\
+Distinct words, all captions & 8,425\\
+Train vocabulary before / after min.\ freq.\ 5 & 7,383 / 2,542\\
+Train tokens covered after threshold & 97.49\%\\
+Validation tokens mapped to \texttt{<unk>} & 3.07\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+Captions are short (Fig.~\ref{fig:eda}a) and the language is skewed: ``a'' alone is 14.49\% of training tokens, 2,878 training words occur only once, and the most frequent content words are \emph{dog} (5,981), \emph{man} (5,331), \emph{two} (4,201), \emph{white} and \emph{black} (Fig.~\ref{fig:eda}b). The threshold cuts the vocabulary by about two thirds while keeping 97.49\% of tokens.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C3_report_eda.pdf}
+\caption{EDA (training captions). (a) Words per caption. (b) Most frequent content words.}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+\textbf{Encoder:} a frozen ImageNet CNN with its classifier removed; the global-average-pooled vector of each photo (resized to $224{\times}224$, no crop) is extracted once and cached. Model~1 uses ResNet-50 \cite{resnet} (2,048-d); Model~2, the variation, uses EfficientNet-B0 \cite{effnet} (1,280-d) with the \emph{same} decoder, seed and schedule. \textbf{Merge decoder} \cite{tanti}: unlike Show and Tell \cite{showtell}, the image never enters the LSTM. Image: Dropout $\rightarrow$ Dense(512) + ReLU; prefix: Embedding(256) $\rightarrow$ Dropout $\rightarrow$ LSTM(512); the two vectors are \emph{added} $\rightarrow$ Dropout $\rightarrow$ Dense(512) + ReLU $\rightarrow$ softmax over the vocabulary. With teacher forcing one pass over \texttt{<start>}\,$w_1\dots w_n$ trains every prefix, with targets $w_1\dots w_n$\,\texttt{<end>}. \textbf{Decoding:} greedy, or beam search keeping the $k$ prefixes with the highest summed log-probability (finished beams keep their score; no length normalisation). \texttt{<unk>} is never generated; at most 30 words. As a check, beam search with $k{=}1$ reproduced greedy decoding on all 1,000 validation images.
+
+\subsection{Data Split Approach}
+The 8,091 image names were shuffled with seed 42 and cut into 6,000 / 1,000 / 1,091 images; each caption follows its image, so all five captions of a photo are in one split (checked in the notebook). The vocabulary uses training captions only; early stopping, the restored checkpoint and the choice of decoder use the validation split only (loss, then BLEU-4); the test split was decoded once per configuration. Seeds (random, NumPy, PyTorch) are 42 with deterministic cuDNN; repeated runs from an empty cache gave identical losses and BLEU. Hardware: NVIDIA RTX 3060 Laptop GPU (6\,GB), PyTorch 2.11; feature extraction took 47\,s (ResNet-50) and 40\,s (EfficientNet-B0), training 75\,s (M1) and 73\,s (M2).
+
+\subsection{Parameter Settings}
+Table~2 lists all settings; they were fixed before training (no search) and are identical for both models.
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Settings (identical for both models).}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{5.9cm}@{}}
+\toprule
+\textbf{Setting} & \textbf{Value}\\
+\midrule
+Encoder & frozen ResNet-50 / EfficientNet-B0 (torchvision ImageNet weights), pooled 2,048 / 1,280-d\\
+Decoder sizes & embedding 256, LSTM 512, merge dense 512; 4.85\,M / 4.45\,M parameters\\
+Vocabulary & 2,542 words + 4 special tokens\\
+Dropout & 0.5 on image input, embeddings and merged vector\\
+Optimiser & Adam, learning rate $10^{-3}$, gradient-norm clip 5\\
+Batch / epochs & 64 captions; at most 30 epochs\\
+Early stopping & patience 3 on val.\ loss; checkpoint every epoch; best restored (epoch 10 / 9)\\
+Decoding & greedy; beam $k\in\{3,5\}$; max.\ 30 words\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~3 lists every model and decoder on the 1,091 test images; Fig.~\ref{fig:res} shows the loss curves and the trade-off between BLEU-4 and vocabulary use.
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.1pt}
+\caption{Test results (corpus BLEU, 5 references per image), validation BLEU-4 used for selection, and caption variety. Dist.\ = distinct words, Len.\ = mean words, Uniq.\ = \% unique captions. Best BLEU in bold.}
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+& & \multicolumn{4}{c}{\textbf{Test BLEU}} & \textbf{Val} & \multicolumn{3}{c}{\textbf{Test variety}}\\
+\cmidrule(lr){3-6}\cmidrule(l){8-10}
+\textbf{Model} & \textbf{Dec.} & \textbf{1} & \textbf{2} & \textbf{3} & \textbf{4} & \textbf{B-4} & \textbf{Dist.} & \textbf{Len.} & \textbf{Uniq.}\\
+\midrule
+M1 & greedy & 0.548 & 0.378 & 0.253 & 0.169 & 0.168 & 465 & 11.04 & 78.1\\
+ResNet-50 & beam 3 & \textbf{0.590} & \textbf{0.410} & \textbf{0.281} & \textbf{0.190} & 0.181 & 440 & 9.53 & 71.2\\
+ & beam 5 & 0.582 & 0.406 & 0.279 & 0.189 & 0.182 & 412 & 8.83 & 67.4\\
+\midrule
+M2 & greedy & 0.543 & 0.368 & 0.243 & 0.159 & 0.169 & 458 & 11.25 & 77.6\\
+EffNet-B0 & beam 3 & 0.581 & 0.398 & 0.270 & 0.181 & \textbf{0.192} & 425 & 9.86 & 69.4\\
+ & beam 5 & 0.580 & 0.398 & 0.267 & 0.178 & 0.190 & 400 & 9.23 & 67.6\\
+\midrule
+\multicolumn{7}{@{}l}{References, 1st caption per image (1,091)} & 1,622 & 11.12 & 100\\
+\multicolumn{7}{@{}l}{References, all five (5,455)} & 3,338 & 10.75 & 99.8\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C3_report_results.pdf}
+\caption{(a) Train (dashed, dropout on) and validation (solid) loss per token. (b) Test BLEU-4 against distinct words; g = greedy, b3/b5 = beam 3/5.}
+\label{fig:res}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Training and model choice.} Validation loss flattens after about five epochs while training loss keeps falling (Fig.~\ref{fig:res}a), so early stopping ended training at epoch 13 (M1) and 12 (M2). Validation BLEU-4 picked M2 with beam 3 (0.192), yet on test M1 is better with every decoder (0.190 vs.\ 0.181 with beam 3) and also had the lower validation loss (2.719 vs.\ 2.747). Differences of about 0.01 BLEU-4 flip between 1,000 and 1,091 images, so the two backbones are not reliably different here; the analysis below uses the validation-selected M2 + beam 3.
+
+\textbf{Does beam search help, and is it more generic?} Yes to both. Beam 3 raises BLEU-4 by about 0.02 for both models and BLEU-1 by about 0.04; beam 5 adds nothing. But captions get shorter (M1: 11.04$\rightarrow$9.53$\rightarrow$8.83 words), use fewer distinct words (465$\rightarrow$440$\rightarrow$412), repeat more (unique captions 78.1$\rightarrow$71.2$\rightarrow$67.4\%) and are more often a verbatim training caption (9.8$\rightarrow$13.6$\rightarrow$14.8\%). Summed log-probability penalises every extra word, so beam search finds short, high-probability sentences; BLEU rewards their common n-grams.
+
+\textbf{Why safe, repetitive captions?} M2 + beam 3 uses only 425 distinct words, 16.7\% of its vocabulary, against 1,622 in one reference per image. Its 10 most used words make up 50.1\% of generated tokens (36.2\% in the references). The commonest outputs are templates: ``a brown dog is running through the grass'' (20 test images, M2 greedy), ``a dog runs through the grass'' (18, M1 greedy), ``a man and woman pose for a picture'' (17, M2 beam 5); ``a man in'' opens 21.7\% of M2 greedy captions but 2.7\% of references, and ``shirt'' appears in 21.3\% of captions vs.\ 4.7\% of references. Cross-entropy training plus mode-seeking decoding returns the most probable sentence, and with one pooled vector per photo and data dominated by dogs and men, that sentence is a frequent template that is ``half right'' for many photos.
+
+\textbf{Which errors?} 30 seeded test images were labelled by viewing each photo next to its M2 + beam 3 caption (multi-label, AI-assisted, see disclosure): action 17 (56.7\%), object/scene 14 (46.7\%), colour 9 (30.0\%), counting 4, gender 4, age 3; only 3 of 30 captions were fully correct. Fig.~\ref{fig:ex} shows the best and worst captions by sentence BLEU-4. Automatic checks on all 1,091 test captions agree (a word counts as an error if no reference contains it): colour 370 of 579 captions with a colour word (63.9\%; 187 of them contain ``shirt'', as in the invented ``in a blue shirt''), action 499/938 (53.2\%), gender 195/606 (32.2\%), number 31/58.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C3_report_examples.pdf}
+\caption{Test captions of M2 + beam 3 with the highest (top, green) and lowest (bottom, red) sentence BLEU-4. The bottom photos show two girls with chocolate on their faces, a black and a brown dog looking at each other, and three young women walking down a street.}
+\label{fig:ex}
+\end{figure}
+
+\textbf{Biased assumptions.} All three wrong-gender captions in the sample call women ``a man'', the fourth names a girl for a toddler of unclear gender, and all three age errors call adults ``boy''/``children''. Male words appear in 33.2\% of training captions and female words in 20.7\%; M1 reproduces this (33.1 / 20.1\% on test) while M2 over-uses both (38.5 / 25.5\% vs.\ 34.3 / 21.1\% in the test references), often guessing ``a man and a woman''. Of M2's 195 gender errors, 158 contradict references that name another gender.
+
+\textbf{Limitations.} One seed and one split; BLEU only; the automatic checks miss synonyms; the 30 labels come from a single labelling pass on a small sample.
+
+\section{Conclusion}
+A frozen-CNN merge captioner reaches test BLEU-4 0.18--0.19 on Flickr8k; beam search adds about 0.02 BLEU-4 but makes captions shorter and more generic, and errors are dominated by wrong actions and objects with a default to ``man''. Next I would add attention over spatial CNN features \cite{showattend} and length-normalised or diversity-promoting beam search.
+
+\section*{AI Use Disclosure}
+I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C3\_notebook.ipynb} (including the error labels of the 30-image sample, which the assistant made by viewing the photos) and all sections of this report. I verified this content by [how, e.g.\ re-running the notebook top to bottom, checking every number against its output, re-checking the 30 error labels against the photos, and checking the methods against the course slides and library documentation]. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{flickr8k} M. Hodosh, P. Young, and J. Hockenmaier, ``Framing image description as a ranking task: Data, models and evaluation metrics,'' \emph{JAIR}, vol.~47, pp.~853--899, 2013, doi: 10.1613/jair.3994.
+\bibitem{kaggle} adityajn105, ``Flickr 8k Dataset,'' Kaggle dataset. [Online]. Available: \url{https://www.kaggle.com/datasets/adityajn105/flickr8k}
+\bibitem{tanti} M. Tanti, A. Gatt, and K. P. Camilleri, ``Where to put the image in an image caption generator,'' \emph{Natural Language Engineering}, vol.~24, no.~3, pp.~467--489, 2018.
+\bibitem{showtell} O. Vinyals, A. Toshev, S. Bengio, and D. Erhan, ``Show and tell: A neural image caption generator,'' in \emph{Proc.\ CVPR}, 2015, pp.~3156--3164.
+\bibitem{resnet} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc.\ CVPR}, 2016, pp.~770--778.
+\bibitem{effnet} M. Tan and Q. V. Le, ``EfficientNet: Rethinking model scaling for convolutional neural networks,'' in \emph{Proc.\ ICML}, PMLR~97, 2019, pp.~6105--6114.
+\bibitem{bleu} K. Papineni, S. Roukos, T. Ward, and W.-J. Zhu, ``BLEU: A method for automatic evaluation of machine translation,'' in \emph{Proc.\ ACL}, 2002, pp.~311--318.
+\bibitem{showattend} K. Xu \emph{et al.}, ``Show, attend and tell: Neural image caption generation with visual attention,'' in \emph{Proc.\ ICML}, PMLR~37, 2015, pp.~2048--2057.
+\end{thebibliography}
+\end{document}
