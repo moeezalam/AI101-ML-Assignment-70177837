@@ -136,7 +136,7 @@ NN retrieval & -- & 0.475 & 0.290 & 0.176 & 0.105 & 0.101 & 1,270 & 9.59 & 86.8\
 \end{figure}
 
 \subsection{Analysis}
-\textbf{Training and model choice.} Validation loss flattens after about six epochs while training loss keeps falling (Fig.~\ref{fig:res}a); early stopping ended both runs after 12 epochs. Validation BLEU-4 picked M1 with beam 5 (0.195); on test M1 beam 3 (0.189), M1 beam 5 (0.188) and M2 beam 5 (0.187) are within 0.002, so the backbones are not reliably different; M1 had the lower validation loss (2.728 vs.\ 2.758). The analysis below uses the selected M1 + beam 5.
+\textbf{Training and model choice.} Validation loss flattens after about six epochs while training loss keeps falling (Fig.~\ref{fig:res}a); early stopping ended both runs after 12 epochs. Validation BLEU-4 picked M1 with beam 5 (0.195); on test M1 beam 3 (0.189), M1 beam 5 (0.188) and M2 beam 5 (0.187) are within 0.002, so the backbones are not reliably different; M1 had the lower validation loss (2.7278 vs.\ 2.7575). The analysis below uses the selected M1 + beam 5.
 
 \textbf{Learned decoder vs.\ retrieval.} Copying the consensus caption of the most similar training photo gives test BLEU-4 0.105 and BLEU-1 0.475, far below every learned configuration (0.168--0.189 and 0.556--0.601). Retrieval uses 1,270 distinct words (real human captions), but each caption describes a different photo.
 
@@ -154,7 +154,7 @@ NN retrieval & -- & 0.475 & 0.290 & 0.176 & 0.105 & 0.101 & 1,270 & 9.59 & 86.8\
 A frozen-CNN merge captioner reaches test BLEU-4 0.17--0.19 on Flickr8k and clearly beats caption retrieval (0.105); beam search adds up to 0.02 BLEU-4 but makes captions shorter and more generic, and the most common errors are wrong actions, colours and objects. Next I would add spatial attention \cite{showattend} and length-normalised beam search.
 
 \section*{AI Use Disclosure}
-I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C3\_notebook.ipynb} (including the error labels of the 30-image sample, which the assistant made by viewing the photos) and all sections of this report. I verified this content by re-running the notebook from top to bottom and cross-checking every number in this report against the notebook output (an independent AI review pass was also used for this check). All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C3\_notebook.ipynb} (including the error labels of the 30-image sample, which the assistant made by viewing the photos) and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output; a separate AI review pass checked an earlier version of the report. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
 
 \begin{thebibliography}{9}\footnotesize
 \setlength{\itemsep}{0pt}
