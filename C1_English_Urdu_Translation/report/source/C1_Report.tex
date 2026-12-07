@@ -1,0 +1,99 @@
+% C1 report -- compile with pdflatex (Overleaf) or tectonic.
+% Figures are read from ../../figures/ (repo layout) or ./figures/ (Overleaf upload).
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,top=1.7cm,bottom=1.7cm,left=1.6cm,right=1.6cm,columnsep=0.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,amsmath,array}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\graphicspath{{../../figures/}{figures/}}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{5pt plus 2pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt plus 1pt}{1pt}
+\setlength{\textfloatsep}{6pt plus 2pt}
+\setlength{\floatsep}{5pt plus 2pt}
+\setlength{\abovecaptionskip}{2pt}
+
+\newcommand{\StudentName}{Moeez Alam}
+\newcommand{\RollNo}{70177837}
+\newcommand{\Section}{BSRAI - B}
+\newcommand{\GitUser}{moeezalam}
+
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\footnotesize\textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[2pt]
+{\LARGE\bfseries Task C1: English-to-Urdu Neural Machine Translation}\\[3pt]
+{\small \StudentName \enspace$|$\enspace Roll No.\ \RollNo \enspace$|$\enspace Section \Section}\\[1pt]
+{\footnotesize Repository: \url{https://github.com/\GitUser/AI101-ML-Assignment-\RollNo} \enspace$|$\enspace Instructor: Dr. Muhammad Awais, AI Architect}
+\end{center}
+\vspace{-2pt}\hrule\vspace{8pt}
+}]
+
+\section{Introduction}
+INTRO
+
+\section{Problem Statement}
+Input: an English sentence $x$; output: its Urdu translation $y$ (right-to-left Arabic script, subject--object--verb order, rich morphology). This is \emph{supervised sequence-to-sequence learning}: Model~1 learns $p(y_t\mid y_{<t},x)$ with cross-entropy and teacher forcing. Success is corpus sacreBLEU \cite{sacrebleu} and chrF \cite{chrf} on the 2,000 official test pairs. Constraints: 50k training pairs and a 6\,GB laptop GPU.
+
+\section{Dataset Used}
+OPUS-100 \cite{opus100}, English--Urdu part (Hugging Face \texttt{Helsinki-NLP/opus-100}, config \texttt{en-ur}, \url{https://huggingface.co/datasets/Helsinki-NLP/opus-100}): 753,913 training, 2,000 validation and 2,000 test pairs sampled from the OPUS collection; the dataset card states that sentences sampled for dev/test were excluded from training. \textbf{Licence:} the Hugging Face metadata says ``unknown'' and the card's licensing section is empty, so the data are used for coursework only. \textbf{Cleaning} (training split only, in this order; Table~1): empty pairs, exact duplicate pairs, length ratio $>3$ (whitespace tokens, longer/shorter side), either side $>30$ tokens, targets without any Arabic-script letter, and (leakage guard) pairs whose English or Urdu side occurs in validation/test. The noise is real: e.g.\ ``It was the all time biggest breaking clich\'e.'' is paired with a one-word Urdu insult, and ``Ask'' with ``Public files of \%s\%.0s''. A random 50,000-pair subset (seed 42) of the 431,141 clean pairs is the training set; validation and test are kept whole.
+
+\section{Dataset Statistics}
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Cleaning counts (training split) and statistics. Lengths in whitespace tokens; vocabulary/OOV on word tokens of the 50k training subset (English lower-cased).}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Cleaning step} & \textbf{Removed} & \textbf{Left}\\
+\midrule
+Raw OPUS-100 en--ur training pairs & -- & 753,913\\
+(1) Empty source or target & 0 & 753,913\\
+(2) Duplicate pairs & 29,505 & 724,408\\
+(3) Length ratio $>3$ & 4,718 & 719,690\\
+(4) Either side $>30$ tokens & 287,124 & 432,566\\
+(5) Target without Urdu script & 1,425 & 431,141\\
+(6) Sentence also in val/test & 0 & 431,141\\
+Random training subset (seed 42) & & 50,000\\
+\midrule
+\textbf{Statistic} & \textbf{English} & \textbf{Urdu}\\
+\midrule
+Length, train 50k: mean / median & 13.86 / 13 & 16.02 / 15\\
+Length, test: mean / median / max & 17.95 / 12 / 291 & 21.61 / 15 / 301\\
+Word vocabulary, train (seen once) & 13,071 (4,055) & 14,200 (3,996)\\
+Test OOV, tokens / types (\%) & 2.43 / 17.87 & 3.16 / 22.50\\
+Test OOV with an 8k word cap (\%) & 3.81 & 4.47\\
+BPE pieces per sentence, train / test & PIECES\\
+\bottomrule
+\end{tabular}
+\end{table}
+STATS
+
+\section{Methodology}
+\subsection{Learning Setting}
+\textbf{Tokenisation.} One SentencePiece \cite{sentencepiece} BPE model per language, 8,000 pieces, trained on the 50k training sentences only. I chose subwords over a capped word vocabulary because of the long tail (about 30\% of word types occur once) and Urdu morphology: an 8k word cap would still turn 3.81\% (English) and 4.47\% (Urdu) of test tokens into \texttt{<unk>}, whereas BPE splits unseen words into known pieces (PIECEUNK). \textbf{Model~1} (my own, PyTorch \cite{pytorch}): bidirectional GRU encoder (embedding 256, $2{\times}256$ units) $\rightarrow$ $\tanh$ bridge $\rightarrow$ GRU decoder (embedding 256, 512 units) with Luong ``general'' global attention \cite{luong}, $a_t=\mathrm{softmax}(h_t^\top W_a\bar h_s)$, $\tilde h_t=\tanh(W_c[c_t;h_t])$, softmax over 8,000 Urdu pieces; NPARAMS parameters. Luong attention (instead of Bahdanau's additive attention \cite{bahdanau}) lets the decoder GRU run over the whole target in one cuDNN call under teacher forcing. Training: cross-entropy (padding ignored) with full teacher forcing, early stopping on validation loss. \textbf{Decoding:} greedy, or beam search with $k{=}4$ ranking finished hypotheses by log-probability$/$length$^\alpha$; beam $k{=}1$ reproduced greedy output on BEAMCHECK/200 validation sentences. \textbf{Model~2:} the pretrained MarianMT model \texttt{Helsinki-NLP/opus-mt-en-ur} from OPUS-MT \cite{opusmt} (Transformer, own 32k SentencePiece vocabularies; MARIANPARAMS parameters), run unchanged with beam 4.
+
+\subsection{Data Split Approach}
+The official OPUS-100 split is used: 50k cleaned training pairs (tokenisers, vocabulary and weights), the 2,000 validation pairs (early stopping and the choice of $\alpha$, on the first 500) and the 2,000 test pairs, decoded once per system for the final numbers. No exact English or Urdu sentence is shared between the raw training split and validation/test (step 6 removed 0 pairs). Seeds (Python, NumPy, PyTorch) are 42 with deterministic cuDNN. Hardware: NVIDIA RTX 3060 Laptop GPU (6\,GB); TIMES
+
+\subsection{Parameter Settings}
+Only dropout (by validation loss) and the beam length exponent $\alpha$ (by validation BLEU) were searched; everything else was fixed in advance (Table~2).
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Model~1 settings: search space and selected values.}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.3cm}@{}}
+\toprule
+\textbf{Setting} & \textbf{Searched / fixed} & \textbf{Selected (validation)}\\
+\midrule
+SETTINGSROWS
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

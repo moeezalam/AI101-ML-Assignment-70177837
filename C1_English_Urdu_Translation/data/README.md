@@ -25,8 +25,8 @@ Files the notebook writes into this folder (all git-ignored):
 | `hf_datasets/`, `hf_models/` | Hugging Face caches (dataset, MarianMT weights and model card) |
 | `train50k.en.txt`, `train50k.ur.txt` | the cleaned 50k training subset (input for SentencePiece) |
 | `spm_en.model`, `spm_ur.model` (+ `.vocab`) | SentencePiece BPE tokenisers (8k pieces, training data only) |
-| `checkpoints/m1_best.pt` | Model 1 weights with the lowest validation loss |
-| `m1_history.json` | per-epoch train/validation loss, epoch times, training time |
+| `checkpoints/m1_drop{0.3,0.5}_best.pt` | Model 1 weights with the lowest validation loss, one per dropout value |
+| `m1_drop{0.3,0.5}_history.json` | per-epoch train/validation loss, epoch times, training time |
 | `outputs/*.json` | cached test translations (Model 1 greedy / beam 4, Model 2) with decoding time, and the validation scores used to choose the beam length penalty |
 
 Delete these files to force the notebook to retrain and re-decode from scratch.
