@@ -1,0 +1,110 @@
+% C2 report -- compile with pdflatex (Overleaf) or tectonic.
+% Figures are read from ../../figures/ (repo layout) or ./figures/ (Overleaf upload).
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,top=1.7cm,bottom=1.7cm,left=1.6cm,right=1.6cm,columnsep=0.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,amsmath,array}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\graphicspath{{../../figures/}{figures/}}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{5pt plus 2pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt plus 1pt}{1pt}
+\setlength{\textfloatsep}{6pt plus 2pt}
+\setlength{\floatsep}{5pt plus 2pt}
+\setlength{\abovecaptionskip}{2pt}
+
+\newcommand{\StudentName}{Moeez Alam}
+\newcommand{\RollNo}{70177837}
+\newcommand{\Section}{BSRAI - B}
+\newcommand{\GitUser}{moeezalam}
+
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\footnotesize\textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[2pt]
+{\LARGE\bfseries Task C2: Abstractive Summarisation of BBC News Articles (XSum)}\\[3pt]
+{\small \StudentName \enspace$|$\enspace Roll No.\ \RollNo \enspace$|$\enspace Section \Section}\\[1pt]
+{\footnotesize Repository: \url{https://github.com/\GitUser/AI101-ML-Assignment-\RollNo} \enspace$|$\enspace Instructor: Dr. Muhammad Awais, AI Architect}
+\end{center}
+\vspace{-2pt}\hrule\vspace{8pt}
+}]
+
+\section{Introduction}
+TODO
+
+\section{Problem Statement}
+Input: a BBC news article (a word sequence). Output: a new one-sentence summary $y_1\dots y_T$ that may use words not in the article. This is \emph{supervised sequence-to-sequence learning}: an encoder--decoder learns $p(y_{t}\mid \text{article}, y_{<t})$ with token-level cross-entropy and teacher forcing. Success is ROUGE-1, ROUGE-2 and ROUGE-L F1 \cite{rouge} (Python \texttt{rouge\_score}, Porter stemming, $\times 100$, mean over articles) on 1,000 test articles. Constraints: 20,000 training articles and a 6\,GB laptop GPU (at most 10\,min for Model~1 and 20\,min for Model~2).
+
+\section{Dataset Used}
+XSum \cite{xsum}, Hugging Face copy \texttt{EdinburghNLP/xsum} \cite{hfxsum}: 226,711 BBC articles (2010--2017), each paired with its professionally written introductory sentence as the summary; official split 204,045 / 11,332 / 11,334. The dataset card lists the \textbf{licence} as ``unknown'', so the data are used for coursework only. \textbf{Cleaning} (notebook, before sampling): whitespace stripped; pairs whose article or summary has no letter or digit dropped (62 / 5 / 1 in train / val / test); exact duplicate articles inside a split dropped (172 / 0 / 4); validation articles also in test (1) and training articles also in validation or test (13) dropped, leaving 203,798 / 11,326 / 11,329. \textbf{Sampling:} 20,000 / 1,000 / 1,000 articles drawn from the cleaned official train / validation / test splits with seed 42; no article is shared between the subsets (asserted).
+
+\section{Dataset Statistics}
+Words are lower-case alphanumeric runs, the tokenisation \texttt{rouge\_score} uses. Table~\ref{tab:stats} gives the training subset (validation and test are close: e.g.\ novel bigrams 83.16 / 83.10\%).
+\begin{table}[h]
+\centering\footnotesize
+\caption{Statistics of the 20,000 training articles.}
+\label{tab:stats}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Property} & \textbf{Value}\\
+\midrule
+Article words: mean / median / 95th pct. & 383.5 / 304 / 946\\
+Summary words: mean / median / 95th pct. & 21.7 / 22 / 30\\
+Compression ratio (article / summary words): mean / median & 18.7 / 14.1\\
+Novel summary bigrams / unigrams (not in article) & 83.0\% / 36.1\%\\
+Lines (sentences) per article, mean & 16.6\\
+Articles longer than 400 words (Model~1 cut) & 35.3\%\\
+T5 input tokens: mean / median / 95th pct.; $>$512 & TODO\\
+\bottomrule
+\end{tabular}
+\end{table}
+TODO-EDA
+
+\section{Methodology}
+\subsection{Learning Setting}
+\textbf{Baseline, Lead-1:} the first line of the article (XSum stores one sentence per line); nothing is fitted. \textbf{Model~1 (trained from scratch):} a GRU encoder--decoder with attention. Articles are cut to their first 400 words and summaries to 40; the vocabulary (words seen $\ge 3$ times, at most 30,000) is built from the training subset only and shared by encoder and decoder. Encoder: embedding 128 $\rightarrow$ bidirectional GRU (2$\times$256). Decoder: GRU cell (512) with input feeding and Luong ``general'' attention \cite{luong} over the article positions, output layer $\tanh(W[h_t;c_t])$ (256) $\rightarrow$ softmax. Training uses teacher forcing and early stopping on validation loss (patience 2, best epoch restored); decoding is greedy (at most 40 words, \texttt{<unk>} banned). \textbf{Model~2 (pre-trained, fine-tuned):} \texttt{t5-small} \cite{t5} from Hugging Face Transformers \cite{hf} with its own SentencePiece tokenizer; input \texttt{"summarize: "} + article, cut to 512 tokens; target cut to 64 tokens; trained in bf16 autocast (fp16 is unstable for T5); decoding by beam search (4 beams) with \texttt{no\_repeat\_ngram\_size}${}=3$.
+
+\subsection{Data Split Approach}
+The official XSum splits are kept (train for fitting, validation for early stopping and all analysis choices, test only for the final scores); the three subsets are random samples (seed 42) of the cleaned splits, and cross-split duplicate articles were removed first (Sec.~3). The Model~1 vocabulary is built from training articles only; T5's tokenizer is pre-trained and not refitted. Seeds (Python, NumPy, PyTorch \cite{pytorch}) are 42.
+
+\subsection{Parameter Settings}
+All settings (Table~\ref{tab:set}) were fixed before training; no search was run because of the GPU budget.
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Settings (fixed, no search).}
+\label{tab:set}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{6.55cm}@{}}
+\toprule
+\textbf{Setting} & \textbf{Model 1: GRU + attention \,/\, Model 2: t5-small}\\
+\midrule
+Size & M1: TODO-M1P parameters, vocabulary TODO-V words; M2: TODO-T5P parameters\\
+Input / target & M1: 400 / 40 words; M2: 512 / 64 SentencePiece tokens\\
+Optimiser & M1: Adam $10^{-3}$, batch 64, clip 1, dropout 0.3; M2: AdamW $3\cdot10^{-4}$, weight decay 0.01, batch 16, 5\% linear warm-up then linear decay, clip 1, bf16 autocast\\
+Epochs & M1: up to 15, early stopping (patience 2) on val.\ loss, 9-min budget; M2: 3 epochs (3,750 steps), val.\ loss every half epoch\\
+Decoding & M1: greedy, $\le$40 words; M2: beam 4, no repeated trigram, $\le$64 new tokens\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+TODO-RESULTS
+
+\section*{AI Use Disclosure}
+I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C2\_notebook.ipynb} (including the hallucination labels of the 20 Model~2 summaries, which the assistant made by reading the articles) and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{xsum} S. Narayan, S. B. Cohen, and M. Lapata, ``Don't give me the details, just the summary! Topic-aware convolutional neural networks for extreme summarization,'' in \emph{Proc.\ EMNLP}, 2018, pp.~1797--1807, doi: 10.18653/v1/D18-1206.
+\bibitem{hfxsum} EdinburghNLP, ``xsum,'' Hugging Face dataset. [Online]. Available: \url{https://huggingface.co/datasets/EdinburghNLP/xsum}
+\bibitem{rouge} C.-Y. Lin, ``ROUGE: A package for automatic evaluation of summaries,'' in \emph{Text Summarization Branches Out}, Barcelona, Spain, 2004, pp.~74--81.
+\bibitem{t5} C. Raffel \emph{et al.}, ``Exploring the limits of transfer learning with a unified text-to-text transformer,'' \emph{JMLR}, vol.~21, no.~140, pp.~1--67, 2020.
+\bibitem{hf} T. Wolf \emph{et al.}, ``Transformers: State-of-the-art natural language processing,'' in \emph{Proc.\ EMNLP 2020: System Demonstrations}, 2020, pp.~38--45, doi: 10.18653/v1/2020.emnlp-demos.6.
+\bibitem{luong} M.-T. Luong, H. Pham, and C. D. Manning, ``Effective approaches to attention-based neural machine translation,'' in \emph{Proc.\ EMNLP}, 2015, pp.~1412--1421, doi: 10.18653/v1/D15-1166.
+\bibitem{pytorch} A. Paszke \emph{et al.}, ``PyTorch: An imperative style, high-performance deep learning library,'' in \emph{Advances in Neural Information Processing Systems 32 (NeurIPS)}, 2019.
+\end{thebibliography}
+\end{document}
