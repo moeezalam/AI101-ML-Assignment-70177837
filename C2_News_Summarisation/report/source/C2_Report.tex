@@ -63,7 +63,13 @@ T5 input tokens: mean / median / 95th pct.; $>$512 & TODO\\
 \bottomrule
 \end{tabular}
 \end{table}
-TODO-EDA
+Articles are long and right-skewed (Fig.~\ref{fig:eda}a), summaries short and uniform (Fig.~\ref{fig:eda}b). 83.0\% of summary bigrams and 36.1\% of summary words never occur in the article: XSum summaries are highly abstractive.
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C2_report_eda.pdf}
+\caption{Training subset. (a) Article length (dashed: Model~1's 400-word cut). (b) Reference summary length.}
+\label{fig:eda}
+\end{figure}
 
 \section{Methodology}
 \subsection{Learning Setting}
@@ -92,7 +98,31 @@ Decoding & M1: greedy, $\le$40 words; M2: beam 4, no repeated trigram, $\le$64 n
 \end{tabular}
 \end{table}
 
-TODO-RESULTS
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:res} gives ROUGE on the 1,000 test articles; Fig.~\ref{fig:loss} the loss curves; Table~\ref{tab:ex} five test examples (drawn with the seed).
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Test results (1,000 articles): ROUGE F1 $\times100$ (stemmed, mean over articles), mean generated length in words, and training time in the saved run (RTX 3060 Laptop, 6\,GB).}
+\label{tab:res}
+\begin{tabular}{@{}lccccr@{}}
+\toprule
+\textbf{System} & \textbf{R-1} & \textbf{R-2} & \textbf{R-L} & \textbf{Words} & \textbf{Train}\\
+\midrule
+TODO-RESROWS
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C2_report_loss.pdf}
+\caption{Loss per target token. (a) Model~1, train (dropout on) and validation per epoch; dotted: restored epoch. (b) Model~2, training (50-step means) and validation every half epoch.}
+\label{fig:loss}
+\end{figure}
+
+TODO-ANALYSIS
 
 \section*{AI Use Disclosure}
 I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C2\_notebook.ipynb} (including the hallucination labels of the 20 Model~2 summaries, which the assistant made by reading the articles) and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
