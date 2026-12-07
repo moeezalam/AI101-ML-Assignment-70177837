@@ -35,13 +35,13 @@
 }]
 
 \section{Introduction}
-INTRO
+Urdu has far less parallel text than European languages, and its script, word order and morphology differ from English. I trained an attention-based GRU encoder--decoder (Model~1) on 50k cleaned OPUS-100 English--Urdu pairs \cite{opus100} and compared it with the pretrained MarianMT model \texttt{opus-mt-en-ur} \cite{opusmt,marian} (Model~2) on the same 2,000 test pairs. \textbf{Main finding:} Model~2 scores far higher (BLEU 25.61 / chrF 46.68 vs.\ 4.52 / 19.55), but it reproduces 224 test references word for word, so part of its lead is probably memorised OPUS data; Model~1's main error is fluent hallucination.
 
 \section{Problem Statement}
 Input: an English sentence $x$; output: its Urdu translation $y$ (right-to-left Arabic script, subject--object--verb order, rich morphology). This is \emph{supervised sequence-to-sequence learning}: Model~1 learns $p(y_t\mid y_{<t},x)$ with cross-entropy and teacher forcing. Success is corpus sacreBLEU \cite{sacrebleu} and chrF \cite{chrf} on the 2,000 official test pairs. Constraints: 50k training pairs and a 6\,GB laptop GPU.
 
 \section{Dataset Used}
-OPUS-100 \cite{opus100}, English--Urdu part (Hugging Face \texttt{Helsinki-NLP/opus-100}, config \texttt{en-ur}, \url{https://huggingface.co/datasets/Helsinki-NLP/opus-100}): 753,913 training, 2,000 validation and 2,000 test pairs sampled from the OPUS collection; the dataset card states that sentences sampled for dev/test were excluded from training. \textbf{Licence:} the Hugging Face metadata says ``unknown'' and the card's licensing section is empty, so the data are used for coursework only. \textbf{Cleaning} (training split only, in this order; Table~1): empty pairs, exact duplicate pairs, length ratio $>3$ (whitespace tokens, longer/shorter side), either side $>30$ tokens, targets without any Arabic-script letter, and (leakage guard) pairs whose English or Urdu side occurs in validation/test. The noise is real: e.g.\ ``It was the all time biggest breaking clich\'e.'' is paired with a one-word Urdu insult, and ``Ask'' with ``Public files of \%s\%.0s''. A random 50,000-pair subset (seed 42) of the 431,141 clean pairs is the training set; validation and test are kept whole.
+OPUS-100 \cite{opus100}, English--Urdu part (Hugging Face \texttt{Helsinki-NLP/opus-100}, config \texttt{en-ur}, \url{https://huggingface.co/datasets/Helsinki-NLP/opus-100}): 753,913 training, 2,000 validation and 2,000 test pairs sampled from the OPUS collection; per the dataset card, dev/test sentences were excluded from training. \textbf{Licence:} the Hugging Face metadata says ``unknown'' and the card's licensing section is empty; used for coursework only. \textbf{Cleaning} (training split only, in this order; Table~1): empty pairs, exact duplicate pairs, length ratio $>3$ (whitespace tokens), either side $>30$ tokens, targets without any Arabic-script letter, and (leakage guard) pairs whose English or Urdu side occurs in validation/test. The noise is real, e.g.\ ``Ask'' is paired with ``Public files of \%s\%.0s''. A random 50,000-pair subset (seed 42) of the 431,141 clean pairs is the training set; validation and test are kept whole.
 
 \section{Dataset Statistics}
 \begin{table}[h]
@@ -68,18 +68,24 @@ Length, test: mean / median / max & 17.95 / 12 / 291 & 21.61 / 15 / 301\\
 Word vocabulary, train (seen once) & 13,071 (4,055) & 14,200 (3,996)\\
 Test OOV, tokens / types (\%) & 2.43 / 17.87 & 3.16 / 22.50\\
 Test OOV with an 8k word cap (\%) & 3.81 & 4.47\\
-BPE pieces per sentence, train / test & PIECES\\
+BPE pieces per sentence, train / test & 17.43 / 24.52 & 17.65 / 25.89\\
 \bottomrule
 \end{tabular}
 \end{table}
-STATS
+Urdu sentences are 1.21 times as long as their English source (Fig.~\ref{fig:eda}a). The 30-token filter removes the most pairs, so training sentences are shorter than test ones (13.86 vs.\ 17.95 English tokens). 31.0\% (English) and 28.1\% (Urdu) of training word types occur once, and even the full training vocabulary leaves 2.43\% / 3.16\% of test tokens OOV (Fig.~\ref{fig:eda}b). By a keyword rule, about a quarter of sources are Quran text (25.5\% train, 25.4\% test); samples also show subtitles, Global Voices news and software strings.
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C1_report_eda.pdf}
+\caption{EDA. (a) Tokens per sentence in the 50k training subset. (b) Test OOV rate for word vocabularies of growing size (most frequent training words).}
+\label{fig:eda}
+\end{figure}
 
 \section{Methodology}
 \subsection{Learning Setting}
-\textbf{Tokenisation.} One SentencePiece \cite{sentencepiece} BPE model per language, 8,000 pieces, trained on the 50k training sentences only. I chose subwords over a capped word vocabulary because of the long tail (about 30\% of word types occur once) and Urdu morphology: an 8k word cap would still turn 3.81\% (English) and 4.47\% (Urdu) of test tokens into \texttt{<unk>}, whereas BPE splits unseen words into known pieces (PIECEUNK). \textbf{Model~1} (my own, PyTorch \cite{pytorch}): bidirectional GRU encoder (embedding 256, $2{\times}256$ units) $\rightarrow$ $\tanh$ bridge $\rightarrow$ GRU decoder (embedding 256, 512 units) with Luong ``general'' global attention \cite{luong}, $a_t=\mathrm{softmax}(h_t^\top W_a\bar h_s)$, $\tilde h_t=\tanh(W_c[c_t;h_t])$, softmax over 8,000 Urdu pieces; NPARAMS parameters. Luong attention (instead of Bahdanau's additive attention \cite{bahdanau}) lets the decoder GRU run over the whole target in one cuDNN call under teacher forcing. Training: cross-entropy (padding ignored) with full teacher forcing, early stopping on validation loss. \textbf{Decoding:} greedy, or beam search with $k{=}4$ ranking finished hypotheses by log-probability$/$length$^\alpha$; beam $k{=}1$ reproduced greedy output on BEAMCHECK/200 validation sentences. \textbf{Model~2:} the pretrained MarianMT model \texttt{Helsinki-NLP/opus-mt-en-ur} from OPUS-MT \cite{opusmt} (Transformer, own 32k SentencePiece vocabularies; MARIANPARAMS parameters), run unchanged with beam 4.
+\textbf{Tokenisation.} One SentencePiece \cite{sentencepiece} BPE model per language, 8,000 pieces, trained on the 50k training sentences only. Subwords were chosen over a capped word vocabulary because of the long tail and Urdu morphology: an 8k word cap would still make 3.81\% (English) and 4.47\% (Urdu) of test tokens \texttt{<unk>}, while BPE leaves 0.01\% / 0\% \texttt{<unk>} pieces (Urdu / English test). \textbf{Model~1} (PyTorch \cite{pytorch}): bidirectional GRU encoder (embedding 256, $2{\times}256$ units), $\tanh$ bridge, GRU decoder (embedding 256, 512 units) with Luong ``general'' attention \cite{luong}, $a_t=\mathrm{softmax}(h_t^\top W_a\bar h_s)$, $\tilde h_t=\tanh(W_c[c_t;h_t])$; 11.22\,M parameters. Unlike Bahdanau's additive attention \cite{bahdanau}, it lets the decoder GRU run over the whole target in one cuDNN call under teacher forcing. Loss: cross-entropy (padding ignored), full teacher forcing, early stopping on validation loss. \textbf{Decoding:} greedy, or beam search ($k{=}4$) ranking finished hypotheses by log-prob$/$length$^\alpha$; beam $k{=}1$ reproduced greedy output on 200/200 validation sentences. \textbf{Model~2:} MarianMT \texttt{opus-mt-en-ur} (Transformer, 32k SentencePiece vocabularies, 76.42\,M parameters), unchanged, beam 4.
 
 \subsection{Data Split Approach}
-The official OPUS-100 split is used: 50k cleaned training pairs (tokenisers, vocabulary and weights), the 2,000 validation pairs (early stopping and the choice of $\alpha$, on the first 500) and the 2,000 test pairs, decoded once per system for the final numbers. No exact English or Urdu sentence is shared between the raw training split and validation/test (step 6 removed 0 pairs). Seeds (Python, NumPy, PyTorch) are 42 with deterministic cuDNN. Hardware: NVIDIA RTX 3060 Laptop GPU (6\,GB); TIMES
+Official OPUS-100 split: 50k cleaned training pairs (tokenisers, weights), 2,000 validation pairs (early stopping, dropout; $\alpha$ on the first 500) and 2,000 test pairs, decoded once per system. No exact sentence is shared between the raw training split and validation/test (step 6 removed 0). Seeds 42 (Python, NumPy, PyTorch), deterministic cuDNN. Hardware: RTX 3060 Laptop GPU (6\,GB). In the saved run Model~1 training took 158\,s (dropout 0.3) + 359\,s (0.5) = 517\,s; decoding the test set took 1\,s (greedy), 4\,s (beam) and 74\,s (Model~2).
 
 \subsection{Parameter Settings}
 Only dropout (by validation loss) and the beam length exponent $\alpha$ (by validation BLEU) were searched; everything else was fixed in advance (Table~2).
@@ -91,12 +97,61 @@ Only dropout (by validation loss) and the beam length exponent $\alpha$ (by vali
 \toprule
 \textbf{Setting} & \textbf{Searched / fixed} & \textbf{Selected (validation)}\\
 \midrule
-SETTINGSROWS
+Tokeniser & BPE, 8k pieces per language (fixed) & SentencePiece, char.\ coverage 1.0\\
+Architecture & fixed & emb.\ 256, enc.\ $2{\times}256$, dec.\ 512, Luong general\\
+Dropout & $\{0.3, 0.5\}$ & 0.5 (val.\ loss 4.5272 vs.\ 4.5367)\\
+Optimiser & Adam, lr $10^{-3}$, batch 64, clip 1.0 (fixed) & --\\
+Stopping & patience 3 on val.\ loss, max.\ 30 epochs, 5.5\,min cap & dropout 0.5: best epoch 10 of 12 (time cap)\\
+Beam length exponent $\alpha$ & $\{0, 0.5, 1\}$, $k{=}4$ & 1.0 (val.\ BLEU 4.40 / 4.50 / 4.98; greedy 4.36)\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-RESULTS
+\section{Results and Analysis}
+\subsection{Results}
+Table~3: test scores (sacreBLEU 2.6.0, \texttt{tok:13a}, chrF \texttt{nc:6|nw:0}); Fig.~\ref{fig:res}: loss curves and BLEU by source length; Fig.~\ref{fig:att}: attention maps.
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\caption{Test results on all 2,000 OPUS-100 en--ur test pairs. BP = brevity penalty, Len = output/reference length. Error columns are automatic counts over the 2,000 outputs: Rep.\ = repetition (a word 3$\times$ in a row or a repeated word trigram; references: 114), Lat.\ = Latin letters while the reference has none, Long/Short = more than 2$\times$ / less than 0.5$\times$ the reference words.}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{System} & \textbf{BLEU} & \textbf{chrF} & \textbf{BP} & \textbf{Len} & \textbf{Rep.} & \textbf{Lat.} & \textbf{Long} & \textbf{Short}\\
+\midrule
+M1 greedy & 3.99 & 19.22 & 0.751 & 0.777 & 441 & 77 & 146 & 254\\
+M1 beam 4 & 4.52 & 19.55 & 0.706 & 0.742 & 383 & 76 & 120 & 274\\
+M2 MarianMT & \textbf{25.61} & \textbf{46.68} & 1.000 & 1.101 & 169 & 5 & 75 & 25\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C1_report_results.pdf}
+\caption{(a) Model~1 loss per BPE piece (train with dropout on; dotted: validation of the rejected dropout 0.3 run; vertical line: restored epoch). (b) Test BLEU per English source-length bucket ($n$ = pairs).}
+\label{fig:res}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{C1_report_attention.pdf}
+\caption{Model~1 attention (greedy decoding) for test sentences \#72 and \#497 (rows: generated Urdu pieces; columns: English pieces; darker = more weight).}
+\label{fig:att}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Gap and why.} Model~2 leads by 21.09 BLEU and 27.13 chrF. Reasons: (i) data: 50k short pairs vs.\ OPUS-scale data (its card links the Tatoeba-Challenge readme, which lists ``dataset: opus'' for eng--urd); (ii) capacity: 11.22\,M-parameter GRU vs.\ 76.42\,M-parameter Transformer; (iii) overfitting: Model~1's validation loss flattens after a few epochs while training loss keeps falling (3.03 vs.\ 4.53 at the restored epoch, Fig.~\ref{fig:res}a); its outputs are also too short (BP 0.706).
+
+\textbf{Contamination?} Likely. OPUS-100 has no exact test sentence in its own training split, yet Model~2 outputs exactly the reference for 224 of 2,000 test pairs, 142 with references of at least 8 words, where chance matches are very unlikely (Model~1: 8, none that long). It scores 25.61 BLEU here but 12.1 on Tatoeba (its card), and more on the Quran part (27.54) than on the rest (23.87). The 112 test sources with a normalised match in OPUS-100 training are short (3.2 tokens) and easy for both (M2 39.41, M1 11.51 BLEU). The gap therefore overstates Model~2's lead on unseen text.
+
+\textbf{Which errors dominate?} \emph{AI-labelled sample} (30 random test pairs, 3--30 source tokens; labels assigned by the AI assistant from source, reference and Model~1 beam output, multi-label): hallucination 20, omission 6, wrong word sense 6, repetition 5, untranslated 1, word order 0; 1 of 30 adequate; 3 references were misaligned. Hallucinations are fluent Quran-style sentences for non-religious input (a Global Voices headline becomes ``we have a book named Salsabil''). Word order is not the problem: outputs are grammatical SOV Urdu. BPE gives 0 \texttt{<unk>} outputs; 76 beam outputs contain Latin letters (e.g.\ garbled names). Repetition hits 383 beam outputs (19.1\%) vs.\ 114 references (5.7\%) and 169 for Model~2. In Fig.~\ref{fig:att} the attention is almost one-hot and stays on one source piece (``am'', ``created'') for most target pieces instead of a diagonal, so the decoder relies on its target-side language model; these two formulaic verses come out well, unfamiliar text does not.
+
+\textbf{Length and beam search.} Model~1 is best for 11--20 source tokens (7.07 BLEU, beam) and worst above 30 (2.46), lengths it never saw in training; Model~2 stays at 23.11--27.93 (Fig.~\ref{fig:res}b). Beam search ($\alpha{=}1$, chosen on validation) helps a little: +0.53 BLEU, +0.33 chrF, higher BLEU in every bucket, fewer repetitions (383 vs.\ 441) and over-long outputs (120 vs.\ 146), but even shorter outputs (BP 0.751$\rightarrow$0.706).
+
+\textbf{Limitations.} One seed and one 50k subset; $\alpha{=}1$ is the edge of its grid; 13a-tokenised BLEU is not designed for Urdu; the 30 labels are one AI pass; contamination evidence is indirect; the ten examples are in the notebook (Sec.~6.4) only, as Urdu needs a right-to-left \LaTeX{} setup.
+
+\section{Conclusion}
+An 11\,M-parameter GRU encoder--decoder with Luong attention trained on 50k cleaned pairs reaches 4.52 BLEU / 19.55 chrF (beam 4), far below MarianMT (25.61 / 46.68), whose score is probably inflated by OPUS overlap. Its dominant error is fluent hallucination, not word order; more data, a Transformer and an uncontaminated test set are the next steps.
 
 \section*{AI Use Disclosure}
 I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C1\_notebook.ipynb} and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
