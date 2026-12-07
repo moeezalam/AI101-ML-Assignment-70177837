@@ -35,10 +35,10 @@
 }]
 
 \section{Introduction}
-TODO
+XSum asks for one new sentence that says what a BBC article is about. I compared Lead-1 (the first sentence), a GRU encoder--decoder with attention trained from scratch (Model~1) and a fine-tuned pre-trained \texttt{t5-small} (Model~2) on 1,000 test articles. \textbf{Main finding:} Model~2 reaches ROUGE-1/2/L 31.30 / 9.39 / 24.02, almost twice Lead-1 (16.21 / 1.69 / 11.90), but 11 of 20 of its summaries that were checked contain a fact not in the article. Model~1 did not learn to summarise within its 10-minute budget: it writes the same repeated word for almost every article (ROUGE-1 2.14).
 
 \section{Problem Statement}
-Input: a BBC news article (a word sequence). Output: a new one-sentence summary $y_1\dots y_T$ that may use words not in the article. This is \emph{supervised sequence-to-sequence learning}: an encoder--decoder learns $p(y_{t}\mid \text{article}, y_{<t})$ with token-level cross-entropy and teacher forcing. Success is ROUGE-1, ROUGE-2 and ROUGE-L F1 \cite{rouge} (Python \texttt{rouge\_score}, Porter stemming, $\times 100$, mean over articles) on 1,000 test articles. Constraints: 20,000 training articles and a 6\,GB laptop GPU (at most 10\,min for Model~1 and 20\,min for Model~2).
+Input: a BBC news article (a word sequence). Output: a new one-sentence summary $y_1\dots y_T$ that may use words not in the article. This is \emph{supervised sequence-to-sequence learning}: an encoder--decoder learns $p(y_{t}\mid \text{article}, y_{<t})$ with token-level cross-entropy and teacher forcing. Success is ROUGE-1, ROUGE-2 and ROUGE-L F1 \cite{rouge} (Python \texttt{rouge\_score}, Porter stemming, $\times 100$, mean over articles) on 1,000 test articles. Constraints: 20,000 training articles, a 6\,GB laptop GPU, at most 10\,min of training for Model~1 and 20\,min for Model~2.
 
 \section{Dataset Used}
 XSum \cite{xsum}, Hugging Face copy \texttt{EdinburghNLP/xsum} \cite{hfxsum}: 226,711 BBC articles (2010--2017), each paired with its professionally written introductory sentence as the summary; official split 204,045 / 11,332 / 11,334. The dataset card lists the \textbf{licence} as ``unknown'', so the data are used for coursework only. \textbf{Cleaning} (notebook, before sampling): whitespace stripped; pairs whose article or summary has no letter or digit dropped (62 / 5 / 1 in train / val / test); exact duplicate articles inside a split dropped (172 / 0 / 4); validation articles also in test (1) and training articles also in validation or test (13) dropped, leaving 203,798 / 11,326 / 11,329. \textbf{Sampling:} 20,000 / 1,000 / 1,000 articles drawn from the cleaned official train / validation / test splits with seed 42; no article is shared between the subsets (asserted).
@@ -55,11 +55,12 @@ Words are lower-case alphanumeric runs, the tokenisation \texttt{rouge\_score} u
 \midrule
 Article words: mean / median / 95th pct. & 383.5 / 304 / 946\\
 Summary words: mean / median / 95th pct. & 21.7 / 22 / 30\\
-Compression ratio (article / summary words): mean / median & 18.7 / 14.1\\
-Novel summary bigrams / unigrams (not in article) & 83.0\% / 36.1\%\\
+Compression ratio: mean / median & 18.7 / 14.1\\
+Novel summary bigrams / words & 83.0\% / 36.1\%\\
 Lines (sentences) per article, mean & 16.6\\
-Articles longer than 400 words (Model~1 cut) & 35.3\%\\
-T5 input tokens: mean / median / 95th pct.; $>$512 & TODO\\
+Articles $>$400 words (Model~1 cut) & 35.3\%\\
+T5 input tokens: mean / median / 95th pct. & 527.7 / 413.5 / 1,305\\
+Articles $>$512 T5 tokens (Model~2 cut) & 38.2\%\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -71,12 +72,30 @@ Articles are long and right-skewed (Fig.~\ref{fig:eda}a), summaries short and un
 \label{fig:eda}
 \end{figure}
 
+\begin{table*}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Five test examples (drawn with the seed). Model~1 wrote ``the first first first \dots'' (40 words) for all five; it is therefore not repeated.}
+\label{tab:ex}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{6.7cm}>{\raggedright\arraybackslash}p{6.7cm}@{}}
+\toprule
+\textbf{Article (start)} & \textbf{Reference} & \textbf{Model 2 (t5-small)}\\
+\midrule
+Developing pharmaceutical drugs is a very expensive\dots & Scientists working in tandem with artificial intelligence (AI) could slash the time it takes to develop new drugs - and, crucially, the cost - say tech companies. & Scientists are working together to identify potential drugs that could be turned into viable drugs, according to a new research firm.\\
+He argued that only another ``stable and strong'' coalition\dots & The UK could be poised for a second general election by Christmas if either Labour or the Conservatives try to form a minority government after 7 May, Lib Dem leader Nick Clegg has warned. & Labour and the Conservatives will have to work together to put Britain's minority government ahead of the national interest, Labour leader David Clegg has said.\\
+Officials from Cuba and Norway, the two countries brokering the peace process\dots & The Colombian government and Farc rebels have agreed to resume peace talks, which were suspended last month over the abduction of an army general, mediators say. & Colombia and the Farc have agreed to hold talks on a ceasefire between the two sides of the conflict in the region.\\
+The pontiff granted Spanish Monsignor Lucio Vallejo Balda\dots & Pope Francis has freed a priest jailed for leaking official documents in a trial known as Vatileaks II. & Pope Francis has granted a ``clemency measure'' to the former Bishop of Astorga in Spain, the Vatican says.\\
+Mark Moogalian and five other passengers overpowered the suspect\dots & A French-American man who helped stop a heavily armed gunman on a train in France in 2015 has received the country's highest honour. & The Legion d'honneur has been awarded to a man who was shot in the neck during a struggle on a train.\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
 \section{Methodology}
 \subsection{Learning Setting}
-\textbf{Baseline, Lead-1:} the first line of the article (XSum stores one sentence per line); nothing is fitted. \textbf{Model~1 (trained from scratch):} a GRU encoder--decoder with attention. Articles are cut to their first 400 words and summaries to 40; the vocabulary (words seen $\ge 3$ times, at most 30,000) is built from the training subset only and shared by encoder and decoder. Encoder: embedding 128 $\rightarrow$ bidirectional GRU (2$\times$256). Decoder: GRU cell (512) with input feeding and Luong ``general'' attention \cite{luong} over the article positions, output layer $\tanh(W[h_t;c_t])$ (256) $\rightarrow$ softmax. Training uses teacher forcing and early stopping on validation loss (patience 2, best epoch restored); decoding is greedy (at most 40 words, \texttt{<unk>} banned). \textbf{Model~2 (pre-trained, fine-tuned):} \texttt{t5-small} \cite{t5} from Hugging Face Transformers \cite{hf} with its own SentencePiece tokenizer; input \texttt{"summarize: "} + article, cut to 512 tokens; target cut to 64 tokens; trained in bf16 autocast (fp16 is unstable for T5); decoding by beam search (4 beams) with \texttt{no\_repeat\_ngram\_size}${}=3$.
+\textbf{Baseline, Lead-1:} the first line of the article (XSum stores one sentence per line); nothing is fitted. \textbf{Model~1 (trained from scratch):} a GRU encoder--decoder with attention. Articles are cut to their first 400 words and summaries to 40; the vocabulary (words seen $\ge 5$ times, at most 20,000) is built from the training subset only and shared by encoder and decoder. Encoder: embedding 128 $\rightarrow$ bidirectional GRU (2$\times$256). Decoder: GRU cell (512) with input feeding and Luong ``general'' attention \cite{luong} over the article positions, output layer $\tanh(W[h_t;c_t])$ (256) $\rightarrow$ softmax. Training uses teacher forcing and early stopping on validation loss (patience 2, best epoch restored); decoding is greedy (at most 40 words, \texttt{<unk>} banned). \textbf{Model~2 (pre-trained, fine-tuned):} \texttt{t5-small} \cite{t5} from Hugging Face Transformers \cite{hf} with its own SentencePiece tokenizer; input \texttt{"summarize: "} + article, cut to 512 tokens; target cut to 64 tokens; trained in bf16 autocast (fp16 is unstable for T5); decoding by beam search (4 beams) with \texttt{no\_repeat\_ngram\_size}${}=3$.
 
 \subsection{Data Split Approach}
-The official XSum splits are kept (train for fitting, validation for early stopping and all analysis choices, test only for the final scores); the three subsets are random samples (seed 42) of the cleaned splits, and cross-split duplicate articles were removed first (Sec.~3). The Model~1 vocabulary is built from training articles only; T5's tokenizer is pre-trained and not refitted. Seeds (Python, NumPy, PyTorch \cite{pytorch}) are 42.
+Official splits are kept: training subset for fitting, validation for early stopping and all analysis choices, test only for the final scores; cross-split duplicates were removed before sampling (Sec.~3). The Model~1 vocabulary uses training articles only; T5's tokenizer is pre-trained, not refitted. Seeds (Python, NumPy, PyTorch \cite{pytorch}) are 42.
 
 \subsection{Parameter Settings}
 All settings (Table~\ref{tab:set}) were fixed before training; no search was run because of the GPU budget.
@@ -89,10 +108,10 @@ All settings (Table~\ref{tab:set}) were fixed before training; no search was run
 \toprule
 \textbf{Setting} & \textbf{Model 1: GRU + attention \,/\, Model 2: t5-small}\\
 \midrule
-Size & M1: TODO-M1P parameters, vocabulary TODO-V words; M2: TODO-T5P parameters\\
+Size & M1: 10,459,424 parameters, vocabulary 20,000 (words seen $\ge$5 times, 96.9\% of training tokens); M2: 60,506,624 parameters\\
 Input / target & M1: 400 / 40 words; M2: 512 / 64 SentencePiece tokens\\
-Optimiser & M1: Adam $10^{-3}$, batch 64, clip 1, dropout 0.3; M2: AdamW $3\cdot10^{-4}$, weight decay 0.01, batch 16, 5\% linear warm-up then linear decay, clip 1, bf16 autocast\\
-Epochs & M1: up to 15, early stopping (patience 2) on val.\ loss, 9-min budget; M2: 3 epochs (3,750 steps), val.\ loss every half epoch\\
+Optimiser & M1: Adam $2\cdot10^{-3}$, batch 64, clip 1, dropout 0.1, TF32 matmuls; M2: AdamW $3\cdot10^{-4}$, weight decay 0.01, batch 16, 5\% linear warm-up then linear decay, clip 1, bf16 autocast\\
+Epochs & M1: up to 15, early stopping (patience 2) on val.\ loss, stop after the epoch that passes 9\,min; M2: 3 epochs (3,750 steps), val.\ loss every half epoch\\
 Decoding & M1: greedy, $\le$40 words; M2: beam 4, no repeated trigram, $\le$64 new tokens\\
 \bottomrule
 \end{tabular}
@@ -110,7 +129,11 @@ Table~\ref{tab:res} gives ROUGE on the 1,000 test articles; Fig.~\ref{fig:loss} 
 \toprule
 \textbf{System} & \textbf{R-1} & \textbf{R-2} & \textbf{R-L} & \textbf{Words} & \textbf{Train}\\
 \midrule
-TODO-RESROWS
+Lead-1 (first line) & 16.21 & 1.69 & 11.90 & 21.69 & --\\
+Model 1: GRU + attention & 2.14 & 0.07 & 2.11 & 40.00 & 603\,s\\
+Model 2: t5-small, 3 ep. & \textbf{31.30} & \textbf{9.39} & \textbf{24.02} & 18.34 & 1,193\,s\\
+\midrule
+Reference summaries & -- & -- & -- & 21.89 & --\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -122,10 +145,25 @@ TODO-RESROWS
 \label{fig:loss}
 \end{figure}
 
-TODO-ANALYSIS
+
+\subsection{Analysis}
+\textbf{Model comparison.} Model~2 beats Lead-1 by 15.1 ROUGE-1 and 7.7 ROUGE-2 points. Its validation loss fell from 3.89 (before fine-tuning) to 2.46 (Fig.~\ref{fig:loss}b), still falling slowly. Model~1 failed: in 7 epochs (603\,s) its validation loss went only from 6.96 to 6.70 nats per token, close to the 6.90 of a unigram model of the training summaries, so it had learned little more than word frequencies; greedy decoding then produced the same output for 998 of the 1,000 test articles (3 distinct outputs) and ROUGE-1 2.14, below Lead-1.
+
+\textbf{Why does Lead-1 do poorly on XSum?} Lead baselines work when the summary re-uses the article's opening. In XSum the reference \emph{is} the professionally written introductory sentence, and it is not in the article body (0.0\% of validation references occur verbatim in their article), so the first remaining line is usually a detail. The references are also abstractive (83.0\% novel bigrams, Sec.~4). Even the best single line chosen with the reference (an oracle, validation set) only reaches ROUGE-1/2/L 29.26 / 8.27 / 22.07, below Model~2, and that best line is line~1 in only 8.4\% of articles (median position 5.5).
+
+\textbf{Hallucination (20 Model~2 test summaries).} 11 of 20 (55\%) state a fact that is not in the article (labels made by the AI assistant from the texts; to be checked by the student; notebook Sec.~6.5). Five give a statement to the wrong person or body (e.g.\ Messi's 21-month tax-fraud sentence given to Neymar; the Archbishop of Westminster's words given to the Archbishop of Wales), five contradict the article (e.g.\ Dassey ``has been freed'' while the article says he remains in jail) and one is invented. See also Example~2 in Table~\ref{tab:ex} (``Labour leader David Clegg'').
+
+\textbf{What does truncation cost?} 37.7\% of test articles are longer than Model~2's 512-token input. Cutting the same fine-tuned model's input on the validation set to 256 / 128 tokens lowers ROUGE-1 from 31.15 to 30.42 / 28.39. Of the reference's content words, 47.2\% occur in the kept 512 tokens, only 3.4\% occur \emph{only} after the cut (2.9\% after Model~1's 400 words) and 49.4\% occur nowhere in the article. So 512 tokens cost little: XSum's key facts are near the start, and half of the reference cannot be copied from the article anyway.
+
+\textbf{Repetition in Model~1.} All 1,000 Model~1 outputs contain a repeated bigram and a repeated trigram, and 95.0\% of their words are repeats (references: 3.2\% of summaries with a repeated bigram, 6.91\% repeated words; Model~2: 7.0\% and 8.14\%; Model~2 cannot repeat a trigram of sub-word tokens). Every output runs to the 40-word limit. Why: the barely trained decoder depends almost only on the previous word, not on the article; greedy decoding takes the most probable next word, and after ``first'' that is ``first'' again, a loop nothing breaks (no coverage term, no repetition block); teacher forcing never showed the model its own errors.
+
+\textbf{Hardware, time, limitations.} One RTX 3060 Laptop GPU (6\,GB), torch 2.11 + CUDA 12.8; in the saved run Model~1 trained for 603\,s and Model~2 for 1,193\,s (both including validation passes). One seed and a 20,000-article subset; ROUGE only (no human judgement); Model~1's result reflects its 10-min budget more than the architecture (an earlier run with other settings also collapsed); hallucination labels from one AI pass over 20 summaries.
+
+\section{Conclusion}
+Fine-tuned \texttt{t5-small} reaches ROUGE-1/2/L 31.30 / 9.39 / 24.02, far above Lead-1, but 11 of 20 checked summaries are unfaithful; the GRU model trained for 10 minutes collapses into one repeated word and needs far longer training.
 
 \section*{AI Use Disclosure}
-I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C2\_notebook.ipynb} (including the hallucination labels of the 20 Model~2 summaries, which the assistant made by reading the articles) and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{C2\_notebook.ipynb} and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
 
 \begin{thebibliography}{9}\footnotesize
 \setlength{\itemsep}{0pt}
