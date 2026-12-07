@@ -1,0 +1,94 @@
+% B3 report -- compile with pdflatex (Overleaf) or tectonic.
+% Figures are read from ../../figures/ (repo layout) or ./figures/ (Overleaf upload).
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,top=1.7cm,bottom=1.7cm,left=1.6cm,right=1.6cm,columnsep=0.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx,booktabs,amsmath,array}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\graphicspath{{../../figures/}{figures/}}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{5pt plus 2pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt plus 1pt}{1pt}
+\setlength{\textfloatsep}{6pt plus 2pt}
+\setlength{\floatsep}{5pt plus 2pt}
+\setlength{\abovecaptionskip}{2pt}
+
+\newcommand{\StudentName}{Moeez Alam}
+\newcommand{\RollNo}{70177837}
+\newcommand{\Section}{BSRAI - B}
+\newcommand{\GitUser}{moeezalam}
+
+\begin{document}
+\twocolumn[{
+\begin{center}
+{\footnotesize\textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[2pt]
+{\LARGE\bfseries Task B3: Predicting Star Ratings of E-Commerce Clothing Reviews}\\[3pt]
+{\small \StudentName \enspace$|$\enspace Roll No.\ \RollNo \enspace$|$\enspace Section \Section}\\[1pt]
+{\footnotesize Repository: \url{https://github.com/\GitUser/AI101-ML-Assignment-\RollNo} \enspace$|$\enspace Instructor: Dr. Muhammad Awais, AI Architect}
+\end{center}
+\vspace{-2pt}\hrule\vspace{8pt}
+}]
+
+\section{Introduction}
+%INTRO%
+
+\section{Problem Statement}
+Each example $\mathbf{x}$ is one review: the title merged with the review text, the reviewer's age, the number of other customers who found the review helpful (positive-feedback count), the review length and the product's division, department and class. Learn $f:\mathbf{x}\mapsto y\in\{1,\dots,5\}$ stars: \emph{supervised multi-class classification} with ordered classes and strong imbalance (55.38\% of reviews are 5-star, 3.63\% are 1-star). The primary metric is macro-F1 (the unweighted mean of the five per-class F1 scores, so the rare low ratings count as much as 5 stars); I also report accuracy, weighted-F1, per-class recall and the ordinal MAE, the mean $|\hat{y}-y|$ in stars. \textbf{Leakage:} \texttt{Recommended IND} (``would you recommend this product?'') is \emph{not} used as an input. The customer fills it in on the same form and at the same moment as the star rating, so it is not available when a rating has to be predicted (e.g.\ for feedback that arrives without stars); it is effectively a second label. It would also leak the answer: 96.66\% of 4-star and 99.82\% of 5-star reviews are recommended, against 1.83\% of 1-star ones.
+
+\section{Dataset Used}
+Women's E-Commerce Clothing Reviews on Kaggle \cite{kaggle} (uploaded by nicapotato, version 1): 23,486 reviews $\times$ 10 columns (plus a row index). \textbf{Licence:} Kaggle's metadata labels it ``CC0: Public Domain''. \textbf{Collection:} according to the dataset page, real customer reviews from a women's clothing online retailer, anonymised, with the company's name in the text replaced by ``retailer''. \textbf{Cleaning:} 845 reviews with an empty text were dropped; 6 review texts occurred more than once (13 rows, all with the same rating), so the 7 extra copies were removed \emph{before} splitting, leaving 22,634 reviews. The title and text were merged (2,965 reviews have no title), and the 13 reviews with missing product categories got the category \emph{Missing}. \texttt{Clothing ID} was not used (a product identifier, not one of the required inputs).
+
+\section{Dataset Statistics}
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Dataset statistics (after cleaning).}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Property} & \textbf{Value}\\
+\midrule
+Reviews (raw / after cleaning) & 23,486 / 22,634\\
+1 / 2 / 3 / 4 / 5 stars (\%) & 3.63 / 6.84 / 12.47 / 21.68 / 55.38\\
+Median words per rating 1--5 & 60 / 65 / 68 / 67 / 58\\
+Age: mean / median / range & 43.3 / 41 / 18--99\\
+Positive feedback: median / \% zero / max & 1 / 45.63\% / 122\\
+Divisions / departments / classes & 3 / 6 / 20 (+ \emph{Missing})\\
+Structured / TF-IDF features & 33 / 20,000\\
+Train / validation / test & 15,843 / 3,395 / 3,396\\
+\bottomrule
+\end{tabular}
+\end{table}
+Ratings are heavily skewed towards 5 stars (15.3 five-star reviews per 1-star review, Fig.~\ref{fig:eda}a). Length is not monotone in the rating: 3- and 4-star reviews are the longest (median 68 and 67 words) and 5-star ones the shortest (58), Fig.~\ref{fig:eda}b. Age (Fig.~\ref{fig:eda}c) barely differs by rating (mean 42.16--43.71 years). Departments look alike except the small \emph{Trend} department, whose share of 1--2-star reviews is 17.79\% against 8.65--11.06\% elsewhere (Fig.~\ref{fig:eda}d).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{B3_report_eda.pdf}
+\caption{EDA (all 22,634 cleaned reviews). (a) Rating distribution. (b) Review length per rating (outliers hidden). (c) Reviewer age. (d) Rating mix per department ($n$ in brackets; 13 \emph{Missing} rows not shown).}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+Supervised 5-class classification with three models: multinomial \emph{Logistic Regression} (softmax over the five ratings; interpretable baseline), \emph{Linear SVM} (one-vs-rest; strong on sparse text) and \emph{LightGBM} \cite{lgbm} (gradient-boosted trees that can model interactions between text and structured features). All features come from one scikit-learn \cite{sklearn} \texttt{ColumnTransformer} fitted on the training split only: \textbf{text} -- TF-IDF of the merged title and review (word 1--2-grams, $\text{min\_df}=2$, top 20,000, sub-linear TF; stop words are \emph{kept}, because ``not'', ``no'' and ``but'' carry sentiment); \textbf{numeric} -- age, $\log(1+\text{positive-feedback count})$ and review length in words, standardised; \textbf{categorical} -- one-hot division, department and class (categories with $<10$ training reviews merged). Each model is trained with and without \texttt{class\_weight='balanced'} (weights from the training split).
+
+\subsection{Data Split Approach}
+Stratified 70/15/15 train/validation/test split on the rating (seed 42) after de-duplication; every class has the same share ($\pm$0.03 points) in all three splits and no review text occurs in two splits. Hyperparameters and class weighting are chosen by validation macro-F1; the test split is used only for the final scores, ablation and re-framing, never to choose anything. Python 3.11, scikit-learn 1.9.1, LightGBM 4.7.0, laptop CPU; %TUNETIME%
+
+\subsection{Parameter Settings}
+%PARAMS%
+
+\section*{AI Use Disclosure}
+I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{B3\_notebook.ipynb} and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{kaggle} nicapotato, ``Women's E-Commerce Clothing Reviews,'' Kaggle dataset, 2018. [Online]. Available: \url{https://www.kaggle.com/datasets/nicapotato/womens-ecommerce-clothing-reviews}
+\bibitem{lgbm} G. Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Advances in Neural Information Processing Systems 30}, 2017, pp.~3146--3154.
+\bibitem{sklearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{JMLR}, vol.~12, pp.~2825--2830, 2011.
+\end{thebibliography}
+\end{document}
