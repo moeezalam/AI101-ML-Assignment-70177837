@@ -35,13 +35,13 @@
 }]
 
 \section{Introduction}
-%INTRO%
+Much customer feedback (e-mails, chats, social media) arrives without a star rating. A model that predicts the rating from the text lets a retailer score such feedback and spot unhappy customers. I predicted the 1--5 star rating of clothing reviews from the text, reviewer data and product categories with one leakage-free pipeline, compared three classifiers with and without class weighting, and ran a feature ablation and a 3-class re-framing. \textbf{Main finding:} class-weighted multinomial Logistic Regression (chosen on validation) reached a test macro-F1 of 0.499 (accuracy 0.637, ordinal MAE 0.439 stars) against 0.143 for always predicting 5 stars; 83.28\% of its errors are off by one star, the structured features add nothing measurable to the text, and the 3-class framing reaches macro-F1 0.665.
 
 \section{Problem Statement}
-Each example $\mathbf{x}$ is one review: the title merged with the review text, the reviewer's age, the number of other customers who found the review helpful (positive-feedback count), the review length and the product's division, department and class. Learn $f:\mathbf{x}\mapsto y\in\{1,\dots,5\}$ stars: \emph{supervised multi-class classification} with ordered classes and strong imbalance (55.38\% of reviews are 5-star, 3.63\% are 1-star). The primary metric is macro-F1 (the unweighted mean of the five per-class F1 scores, so the rare low ratings count as much as 5 stars); I also report accuracy, weighted-F1, per-class recall and the ordinal MAE, the mean $|\hat{y}-y|$ in stars. \textbf{Leakage:} \texttt{Recommended IND} (``would you recommend this product?'') is \emph{not} used as an input. The customer fills it in on the same form and at the same moment as the star rating, so it is not available when a rating has to be predicted (e.g.\ for feedback that arrives without stars); it is effectively a second label. It would also leak the answer: 96.66\% of 4-star and 99.82\% of 5-star reviews are recommended, against 1.83\% of 1-star ones.
+Each example $\mathbf{x}$ is one review: title and text, reviewer age, positive-feedback count (other customers who found it helpful), review length, and the product's division, department and class. Learn $f:\mathbf{x}\mapsto y\in\{1,\dots,5\}$ stars: \emph{supervised multi-class classification} with ordered, imbalanced classes (55.38\% 5-star, 3.63\% 1-star). Primary metric: macro-F1 (unweighted mean of the per-class F1, so rare low ratings count as much as 5 stars); also accuracy, weighted-F1, per-class recall and ordinal MAE (mean $|\hat{y}-y|$ in stars). \textbf{Leakage:} \texttt{Recommended IND} is \emph{not} an input. The customer ticks it on the same form and at the same moment as the rating, so it is not available when a rating has to be predicted; it is a second label (recommended by 1.83\% of 1-star but 99.82\% of 5-star reviewers).
 
 \section{Dataset Used}
-Women's E-Commerce Clothing Reviews on Kaggle \cite{kaggle} (uploaded by nicapotato, version 1): 23,486 reviews $\times$ 10 columns (plus a row index). \textbf{Licence:} Kaggle's metadata labels it ``CC0: Public Domain''. \textbf{Collection:} according to the dataset page, real customer reviews from a women's clothing online retailer, anonymised, with the company's name in the text replaced by ``retailer''. \textbf{Cleaning:} 845 reviews with an empty text were dropped; 6 review texts occurred more than once (13 rows, all with the same rating), so the 7 extra copies were removed \emph{before} splitting, leaving 22,634 reviews. The title and text were merged (2,965 reviews have no title), and the 13 reviews with missing product categories got the category \emph{Missing}. \texttt{Clothing ID} was not used (a product identifier, not one of the required inputs).
+Women's E-Commerce Clothing Reviews on Kaggle \cite{kaggle}: 23,486 reviews $\times$ 10 columns. \textbf{Licence:} ``CC0: Public Domain'' (Kaggle metadata). \textbf{Collection:} according to the dataset page, real, anonymised reviews from a women's clothing online retailer (company name replaced by ``retailer''). \textbf{Cleaning:} 845 reviews with an empty text were dropped; 6 texts occurred more than once (13 rows, no conflicting ratings), so the 7 extra copies were removed \emph{before} splitting, leaving 22,634. Title and text were merged (2,965 reviews have no title); 13 rows with missing categories got the category \emph{Missing}. \texttt{Clothing ID} is not used.
 
 \section{Dataset Statistics}
 \begin{table}[h]
@@ -56,31 +56,109 @@ Reviews (raw / after cleaning) & 23,486 / 22,634\\
 1 / 2 / 3 / 4 / 5 stars (\%) & 3.63 / 6.84 / 12.47 / 21.68 / 55.38\\
 Median words per rating 1--5 & 60 / 65 / 68 / 67 / 58\\
 Age: mean / median / range & 43.3 / 41 / 18--99\\
-Positive feedback: median / \% zero / max & 1 / 45.63\% / 122\\
+Pos.\ feedback: median / \% zero / max & 1 / 45.63\% / 122\\
 Divisions / departments / classes & 3 / 6 / 20 (+ \emph{Missing})\\
 Structured / TF-IDF features & 33 / 20,000\\
 Train / validation / test & 15,843 / 3,395 / 3,396\\
 \bottomrule
 \end{tabular}
 \end{table}
-Ratings are heavily skewed towards 5 stars (15.3 five-star reviews per 1-star review, Fig.~\ref{fig:eda}a). Length is not monotone in the rating: 3- and 4-star reviews are the longest (median 68 and 67 words) and 5-star ones the shortest (58), Fig.~\ref{fig:eda}b. Age (Fig.~\ref{fig:eda}c) barely differs by rating (mean 42.16--43.71 years). Departments look alike except the small \emph{Trend} department, whose share of 1--2-star reviews is 17.79\% against 8.65--11.06\% elsewhere (Fig.~\ref{fig:eda}d).
+Ratings are skewed: 15.3 five-star reviews per 1-star review (Fig.~\ref{fig:eda}a). Length is not monotone in the rating; 3- and 4-star reviews are the longest (Fig.~\ref{fig:eda}b). Age barely differs by rating (mean 42.16--43.71 years, Fig.~\ref{fig:eda}c), and departments look alike except the small \emph{Trend} department (17.79\% 1--2-star reviews vs.\ 8.65--11.06\% elsewhere, Fig.~\ref{fig:eda}d).
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=\columnwidth]{B3_report_eda.pdf}
-\caption{EDA (all 22,634 cleaned reviews). (a) Rating distribution. (b) Review length per rating (outliers hidden). (c) Reviewer age. (d) Rating mix per department ($n$ in brackets; 13 \emph{Missing} rows not shown).}
+\includegraphics[width=0.94\columnwidth]{B3_report_eda.pdf}
+\caption{EDA (22,634 reviews). (a) Rating distribution. (b) Length per rating (outliers hidden). (c) Reviewer age. (d) Rating mix per department ($n$ in brackets; 13 \emph{Missing} rows not shown).}
 \label{fig:eda}
 \end{figure}
 
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Test-set results (combined features). Val = validation macro-F1 used for selection; all other columns are on the test set. R1--R5 = recall of each star rating. MAE = mean $|\hat{y}-y|$ in stars (lower is better). $\dagger$ = selected model. Bold = best among the six trained models.}\label{tab:res}
+\begin{tabular}{@{}llcccccccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Class weights} & \textbf{Val} & \textbf{Acc.} & \textbf{Macro-F1} & \textbf{Weighted-F1} & \textbf{MAE} & \textbf{R1} & \textbf{R2} & \textbf{R3} & \textbf{R4} & \textbf{R5}\\
+\midrule
+Majority (always 5) & -- & 0.143 & 0.554 & 0.143 & 0.395 & 0.816 & 0 & 0 & 0 & 0 & 1.000\\
+Log.\ Reg. & none & 0.434 & 0.655 & 0.479 & 0.644 & 0.428 & 0.285 & 0.310 & 0.411 & 0.410 & 0.872\\
+Log.\ Reg.$^\dagger$ & balanced & \textbf{0.490} & 0.637 & 0.499 & 0.648 & 0.439 & \textbf{0.472} & \textbf{0.418} & 0.423 & 0.486 & 0.783\\
+Linear SVM & none & 0.420 & 0.652 & 0.458 & 0.636 & 0.446 & 0.236 & 0.302 & 0.385 & 0.387 & 0.886\\
+Linear SVM & balanced & 0.474 & \textbf{0.666} & \textbf{0.503} & \textbf{0.657} & \textbf{0.411} & \textbf{0.472} & 0.414 & \textbf{0.437} & 0.350 & 0.885\\
+LightGBM & none & 0.435 & 0.665 & 0.461 & 0.646 & 0.426 & 0.236 & 0.233 & 0.409 & 0.404 & \textbf{0.907}\\
+LightGBM & balanced & 0.463 & 0.630 & 0.480 & 0.640 & 0.452 & 0.431 & 0.319 & 0.428 & \textbf{0.488} & 0.783\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
 \section{Methodology}
 \subsection{Learning Setting}
-Supervised 5-class classification with three models: multinomial \emph{Logistic Regression} (softmax over the five ratings; interpretable baseline), \emph{Linear SVM} (one-vs-rest; strong on sparse text) and \emph{LightGBM} \cite{lgbm} (gradient-boosted trees that can model interactions between text and structured features). All features come from one scikit-learn \cite{sklearn} \texttt{ColumnTransformer} fitted on the training split only: \textbf{text} -- TF-IDF of the merged title and review (word 1--2-grams, $\text{min\_df}=2$, top 20,000, sub-linear TF; stop words are \emph{kept}, because ``not'', ``no'' and ``but'' carry sentiment); \textbf{numeric} -- age, $\log(1+\text{positive-feedback count})$ and review length in words, standardised; \textbf{categorical} -- one-hot division, department and class (categories with $<10$ training reviews merged). Each model is trained with and without \texttt{class\_weight='balanced'} (weights from the training split).
+Three models: multinomial \emph{Logistic Regression} (softmax; interpretable baseline), \emph{Linear SVM} (one-vs-rest; strong on sparse text) and \emph{LightGBM} \cite{lgbm} (boosted trees that can combine text and structured signals), each with and without \texttt{class\_weight='balanced'}. One scikit-learn \cite{sklearn} \texttt{ColumnTransformer}, fitted on the training split only, builds: \textbf{text} -- TF-IDF of title + review (word 1--2-grams, min.\ document frequency 2, top 20,000, sub-linear TF; stop words kept, as ``not'' and ``but'' carry sentiment); \textbf{numeric} -- age, $\log(1+\text{feedback count})$, length in words, standardised; \textbf{categorical} -- one-hot division, department and class (categories with $<10$ training reviews merged).
 
 \subsection{Data Split Approach}
-Stratified 70/15/15 train/validation/test split on the rating (seed 42) after de-duplication; every class has the same share ($\pm$0.03 points) in all three splits and no review text occurs in two splits. Hyperparameters and class weighting are chosen by validation macro-F1; the test split is used only for the final scores, ablation and re-framing, never to choose anything. Python 3.11, scikit-learn 1.9.1, LightGBM 4.7.0, laptop CPU; %TUNETIME%
+Stratified 70/15/15 split on the rating (seed 42) after de-duplication; class shares differ by at most 0.03 percentage points between splits, and no text is in two splits. Settings and class weighting are chosen by validation macro-F1; the test split is used only for the final scores, ablation and re-framing. scikit-learn 1.9.1, LightGBM 4.7.0, laptop CPU; the 24 tuning fits took 387\,s in the saved run.
 
 \subsection{Parameter Settings}
-%PARAMS%
+Table~\ref{tab:params} lists the search space and the setting chosen on validation macro-F1.
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\caption{Search space and selected setting; all three models chose \texttt{balanced} class weights over none. Last column: best validation macro-F1 without / with class weights. LightGBM fixed: learning rate 0.1, 30\% features per tree, 80\% rows.}\label{tab:params}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.45cm}>{\raggedright\arraybackslash}p{3.35cm}>{\raggedright\arraybackslash}p{1.35cm}c@{}}
+\toprule
+\textbf{Model} & \textbf{Search space} & \textbf{Selected} & \textbf{Val none / bal.}\\
+\midrule
+Log.\ Reg. & $C\in\{0.3,1,3,10,30\}$ & $C=1$ & 0.434 / \textbf{0.490}\\
+Linear SVM & $C\in\{0.01,0.03,0.1,0.3,1\}$ & $C=0.1$ & 0.420 / 0.474\\
+LightGBM & leaves $\in\{15,31\}$, trees $\in\{100,200,300\}$ & 15 leaves, 200 trees & 0.435 / 0.463\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:res} compares all models on the same 3,396 test reviews. Fig.~\ref{fig:res} and Table~\ref{tab:abl} show the selected model (Logistic Regression, balanced, $C=1$).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{B3_report_results.pdf}
+\caption{Test-set confusion matrices of the selected model (counts; colour = share of the true class). (a) 5 classes. (b) Retrained on 3 classes (neg = 1--2, neu = 3, pos = 4--5 stars).}
+\label{fig:res}
+\end{figure}
+
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Ablation and 3-class re-framing (selected model, test set; 3-class rows scored on negative/neutral/positive).}\label{tab:abl}
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+\textbf{Setting} & \textbf{\# feat.} & \textbf{Acc.} & \textbf{Macro-F1} & \textbf{W-F1} & \textbf{MAE}\\
+\midrule
+Structured only & 33 & 0.284 & 0.203 & 0.323 & 1.436\\
+Text only & 20,000 & 0.638 & 0.498 & 0.648 & 0.439\\
+Combined & 20,033 & 0.637 & 0.499 & 0.648 & 0.439\\
+\midrule
+3 cl.: 5-class collapsed & 20,033 & 0.822 & 0.644 & 0.828 & --\\
+3 cl.: retrained & 20,033 & 0.821 & \textbf{0.665} & 0.834 & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analysis}
+\textbf{Which ratings are confused?} 1,232 of 3,396 test reviews (36.28\%) are wrong, but 1,026 of these errors (83.28\%) are off by one star and only 42 by three or more (Fig.~\ref{fig:res}a). 4$\leftrightarrow$5 alone gives 551 errors (44.72\%), then 3$\leftrightarrow$4 (18.18\%) and 2$\leftrightarrow$3 (14.04\%); 27.41\% of 4-star reviews are predicted as 5. This is mainly \emph{label ambiguity}, not a modelling failure: in the training split 97.0\% of 4-star and 99.8\% of 5-star reviewers recommend the product, and the words overlap (``love'' in 29.1\% vs.\ 45.4\% of reviews, ``perfect'' 11.3\% vs.\ 24.3\%); 4-star reviews differ only in degree (``but'' 63.6\% vs.\ 45.5\%). The model knows they are positive (mean $P(4)+P(5)=0.641$ for true 4-star reviews) but cannot split them (mean top probability 0.500): 4 vs.\ 5 is a reviewer habit the text rarely reveals.
+
+\textbf{Class weighting} raised validation macro-F1 for every model (Log.\ Reg.\ 0.434$\rightarrow$0.490) and test macro-F1 by 0.019--0.045, trading 5-star recall (0.872$\rightarrow$0.783) for 1-star recall (0.285$\rightarrow$0.472). The weighted SVM is marginally better on the test set (0.503 vs.\ 0.499); I keep the validation choice, since the test set must not choose the model.
+
+\textbf{Do structured features add anything?} No measurable amount. Alone they give macro-F1 0.203 (accuracy 0.284), and adding them to the text changes test macro-F1 by $+0.0015$ (paired bootstrap 95\% interval $[-0.0088,+0.0116]$, which contains zero), consistent with the flat age and department patterns in the EDA.
+
+\textbf{Is the 3-class framing more useful?} Yes, for a business. It removes the ambiguous 4/5 boundary: macro-F1 0.665, accuracy 0.821. Most of the gain comes from the coarser labels (the collapsed 5-class model already gets 0.644); retraining mainly lifts neutral recall (0.423$\rightarrow$0.560). The model catches 228 of 355 negative reviews (recall 0.642, precision 0.563), enough to route unhappy customers to customer service, a decision that does not need the exact star.
+
+\textbf{Three misclassified reviews.} (1) True 4, predicted 5 (probability 0.947): ``So in love. I love this dress so much i bought it in 2 colors\ldots'' -- nothing explains the missing star: label ambiguity. (2) True 1, predicted 5 (0.706): a wholly positive review (``extremely flattering\ldots its a classic!'') whose author also ticked \emph{recommended}; the 1 star is almost certainly a wrong click (label noise). (3) True 2, predicted 5 (0.547): ``Loved this dress until\ldots'' it became see-through after washing. This is a real model failure: TF-IDF counts the positive words and misses that ``until'' reverses the story.
+
+\textbf{Limitations.} One random split; a small LightGBM grid (at most 300 trees, CPU budget); TF-IDF ignores word order; noisy labels cap any model.
+
+\section{Conclusion}
+Class-weighted Logistic Regression on TF-IDF features reached a test macro-F1 of 0.499 with a mean error of 0.439 stars; most errors are between adjacent ratings, especially 4 vs.\ 5, which reflects label ambiguity more than a modelling failure. The structured features added nothing beyond the text, and a negative/neutral/positive target (macro-F1 0.665) is more useful for a retailer; a contextual language model could handle contrast words such as ``until''.
 
 \section*{AI Use Disclosure}
 I used Claude (Anthropic, Claude Code, model Claude Opus 5.5) for writing the notebook code and drafting the text and \LaTeX{} of this report. The following parts were generated or substantially assisted by AI: all code cells of \texttt{B3\_notebook.ipynb} and all sections of this report. The AI tool re-ran the notebook from top to bottom and compared the numbers in this report with the notebook output. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
